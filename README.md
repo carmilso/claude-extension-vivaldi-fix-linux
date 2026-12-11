@@ -1,4 +1,4 @@
-# claude-vivaldi
+# claude-extension-vivaldi-fix-linux
 
 Make the official **Claude in Chrome** extension work in **Vivaldi**'s side panel on **Linux**.
 
@@ -27,8 +27,8 @@ Install [Claude](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejgl
 Requires `jq` and `python3`:
 
 ```bash
-git clone https://github.com/carmilso/claude-vivaldi.git
-cd claude-vivaldi
+git clone https://github.com/carmilso/claude-extension-vivaldi-fix-linux.git
+cd claude-extension-vivaldi-fix-linux
 ./scripts/install.sh                      # writes ~/claude-extension-vivaldi-patched
 ./scripts/install.sh ~/some/other/folder  # or choose the destination
 ```
