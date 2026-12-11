@@ -3,7 +3,7 @@
 // on tab groups to track the tabs Claude controls, so without this every browser tool
 // fails with "anchor tab group not established".
 // Groups live in chrome.storage.session, shared by the service worker and the panel.
-// ponytail: groups are invisible in Vivaldi's UI and don't follow tabs moved to
+// shortcut: groups are invisible in Vivaldi's UI and don't follow tabs moved to
 // another window; fine for the extension's bookkeeping.
 (() => {
   const NONE = -1, KEY = '__vivaldiTabGroups';

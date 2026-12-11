@@ -108,7 +108,7 @@ Write-Ok "Added side_panel.default_path, removed update_url"
 # The service worker normally opens `sidepanel.html?tabId=N`; without tabId the panel
 # never connects to the service worker and claude.ai shows "Can't reach the Claude
 # extension". Gate the main module behind a loader that adds the active tab's id.
-# ponytail: binds to the tab active when the panel opens; reopen the panel to rebind.
+# shortcut: binds to the tab active when the panel opens; reopen the panel to rebind.
 Write-Step "Patching sidepanel.html (tabId loader)"
 $htmlPath = Join-Path $Destination 'sidepanel.html'
 $html = [System.IO.File]::ReadAllText($htmlPath)
@@ -148,44 +148,45 @@ $loader = @"
 "@
 [System.IO.File]::WriteAllText((Join-Path $Destination 'vivaldi-tabid.js'), $loader, (New-Object System.Text.UTF8Encoding $false))
 $html = $html.Replace($m.Value, '<script src="/vivaldi-tabid.js"></script>')
-$modPath = Join-Path $Destination ($m.Groups[1].Value.TrimStart('/'))
-$mod = [System.IO.File]::ReadAllText($modPath)
-$hits = ([regex]::Matches($mod, [regex]::Escape('new URLSearchParams(window.location.search)'))).Count
-if ($hits -eq 0) { Write-Err2 "location.search reads not found in sidepanel module; extension layout changed."; exit 1 }
-$mod = $mod.Replace('new URLSearchParams(window.location.search)', 'new URLSearchParams(window.__vivaldiSearch??window.location.search)')
-[System.IO.File]::WriteAllText($modPath, $mod, (New-Object System.Text.UTF8Encoding $false))
-Write-Ok "Redirected $hits location.search reads in the panel module"
 [System.IO.File]::WriteAllText($htmlPath, $html, (New-Object System.Text.UTF8Encoding $false))
 Write-Ok "Added vivaldi-tabid.js loader"
 
-# --- 4c. Accept the side panel as an extension page ---------------------------
-# The service worker only trusts senders with no `tab` (true for Chrome's side panel),
-# but Vivaldi hosts the panel in a tab, so every panel request is rejected
-# ("sender is not an extension page"). Check the sender URL instead: still excludes
-# content scripts and web pages.
-Write-Step "Patching service worker sender check"
-$swPath = (Get-ChildItem (Join-Path $Destination 'assets') -Filter 'service-worker*.js' | Select-Object -First 1).FullName
-$sw = [System.IO.File]::ReadAllText($swPath)
-$re = 'return void 0===(\w)\.tab&&\1\.id===chrome\.runtime\.id\}'
-if (-not [regex]::IsMatch($sw, $re)) { Write-Err2 "sender check not found; extension layout changed."; exit 1 }
-$sw = [regex]::Replace($sw, $re, 'return $1.id===chrome.runtime.id&&($1.url||"").startsWith(chrome.runtime.getURL(""))}')
-# Same for claude.ai framed in the panel (onMessageExternal): its sender.tab is the
-# panel's own tab, so trust it when that tab is sidepanel.html.
-$inPanel = '(void 0===$1.tab||($1.tab.url||"").startsWith(chrome.runtime.getURL("sidepanel.html")))'
-$n = 0
-foreach ($p in @(
-    @{ re = '(?<="get_sidepanel_host_info"===\w\.type\)try\{const \w=)void 0===(\w)\.tab'; to = $inPanel },
-    @{ re = '(?<=\(ho\.includes\(\w\.type\)\)\{if\()void 0!==(\w)\.tab'; to = "!$inPanel" }
-)) {
-    if ([regex]::IsMatch($sw, $p.re)) { $sw = [regex]::Replace($sw, $p.re, $p.to); $n++ }
+# --- 4c. Patch the extension code ------------------------------------------------
+# Applied to every asset because the code moves between chunks across versions.
+# - search: panel code reads tabId from location.search; read window.__vivaldiSearch first.
+# - sender/host_info/external: Vivaldi hosts the panel (and claude.ai framed in it) in a
+#   tab, so checks for `sender.tab === undefined` reject it. Check the sender URL
+#   instead: still excludes content scripts and web pages.
+# - unlisted (1.0.112+): the panel refuses to run in a tab that tabs.query() doesn't list
+#   unless getContexts() reports SIDE_PANEL. Vivaldi's panel tab is unlisted and reports nothing.
+# - anchor: surface the real cause when the anchor tab group fails.
+Write-Step "Patching extension code"
+$inPanel = '(void 0===$2.tab||($2.tab.url||"").startsWith(chrome.runtime.getURL("sidepanel.html")))'
+$subs = [ordered]@{
+    search    = @('new URLSearchParams\((?:window\.)?location\.search\)', 'new URLSearchParams(globalThis.__vivaldiSearch??location.search)')
+    sender    = @('void 0===(\w)\.tab&&(?=\1\.id===chrome\.runtime\.id)', '($1.url||"").startsWith(chrome.runtime.getURL(""))&&')
+    host_info = @('("get_sidepanel_host_info"===\w\.type\)try\{const \w=)void 0===(\w)\.tab', ('$1' + $inPanel))
+    external  = @('(\(\w+\.includes\(\w\.type\)\)\{if\()void 0!==(\w)\.tab', ('$1!' + $inPanel))
+    unlisted  = @('(\w)=(\w)\?"no_handover":"unlisted_not_side_panel"', 'if(!$2)return{kind:"sidePanel"};$1="no_handover"')
+    anchor    = @('catch\(t\)\{return\{ok:!1,error:"anchor tab-group initialization failed"\}\}', 'catch(t){return{ok:!1,error:"anchor tab-group initialization failed: "+(t&&t.message||t)}}')
 }
-if ($n -lt 2) { Write-Warn2 "Only $n/2 external sender checks patched; extension layout changed." }
-# Surface the real cause instead of a generic message when the anchor group fails.
-$sw = $sw.Replace('catch(t){return{ok:!1,error:"anchor tab-group initialization failed"}}', 'catch(t){return{ok:!1,error:"anchor tab-group initialization failed: "+(t&&t.message||t)}}')
-
-[System.IO.File]::WriteAllText($swPath, $sw, (New-Object System.Text.UTF8Encoding $false))
+$hits = @{}; foreach ($k in $subs.Keys) { $hits[$k] = 0 }
+foreach ($f in Get-ChildItem (Join-Path $Destination 'assets') -Filter '*.js') {
+    $orig = [System.IO.File]::ReadAllText($f.FullName)
+    $s = $orig
+    foreach ($k in $subs.Keys) {
+        $re = [regex]$subs[$k][0]
+        $hits[$k] += $re.Matches($s).Count
+        $s = $re.Replace($s, $subs[$k][1])
+    }
+    if ($s -cne $orig) { [System.IO.File]::WriteAllText($f.FullName, $s, (New-Object System.Text.UTF8Encoding $false)) }
+}
+Write-Host ("    patched: " + (($subs.Keys | ForEach-Object { "$_=$($hits[$_])" }) -join ' '))
+foreach ($k in 'search', 'sender') {
+    if ($hits[$k] -eq 0) { Write-Err2 "$k pattern not found; extension layout changed."; exit 1 }
+}
+if ($hits['host_info'] -eq 0 -or $hits['external'] -eq 0) { Write-Warn2 "External sender checks not fully patched; extension layout changed." }
 Write-Ok "Sender checks now URL-based"
-
 # --- 4d. Emulate tab groups ---------------------------------------------------
 # Vivaldi 8.3: chrome.tabs.group() returns an id but groups nothing, so every
 # browser tool fails with "anchor tab group not established". Load a shim that
