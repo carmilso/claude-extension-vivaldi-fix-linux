@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Patch the Claude for Chrome extension so it renders correctly in Vivaldi.
 #
-# Tested on Linux. macOS is untested: please open an issue with your output.
+# Linux only.
 #
 # Copies the installed Claude extension from your Vivaldi profile to a separate
 # folder, patches it (see README) and prints instructions for loading the patched
@@ -33,17 +33,12 @@ require_cmd python3
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- Detect Vivaldi user data dir --------------------------------------------
-case "$(uname -s)" in
-    Darwin)  VIVALDI_DATA="${HOME}/Library/Application Support/Vivaldi" ;;
-    Linux)
-        if   [[ -d "${HOME}/.config/vivaldi"        ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi"
-        elif [[ -d "${HOME}/.config/vivaldi-stable" ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi-stable"
-        elif [[ -d "${HOME}/.config/vivaldi-snapshot" ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi-snapshot"
-        else err "Vivaldi config dir not found under ~/.config/"; exit 1
-        fi
-        ;;
-    *) err "Unsupported OS: $(uname -s)"; exit 1 ;;
-esac
+[[ "$(uname -s)" == Linux ]] || { err "This script supports Linux only."; exit 1; }
+if   [[ -d "${HOME}/.config/vivaldi"          ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi"
+elif [[ -d "${HOME}/.config/vivaldi-stable"   ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi-stable"
+elif [[ -d "${HOME}/.config/vivaldi-snapshot" ]]; then VIVALDI_DATA="${HOME}/.config/vivaldi-snapshot"
+else err "Vivaldi config dir not found under ~/.config/"; exit 1
+fi
 
 [[ -d "$VIVALDI_DATA" ]] || { err "Vivaldi data not found: $VIVALDI_DATA"; exit 1; }
 
@@ -91,7 +86,7 @@ mv "$tmp" "$MANIFEST"
 ok "Added side_panel.default_path, removed update_url"
 
 # --- Extension 1.0.94+ / Vivaldi 8.3 patches (see README) ---------------------
-# tabId loader, URL-based sender checks and tab group emulation; same as install.ps1.
+# tabId loader, URL-based sender checks and tab group emulation.
 step "Patching panel loader, sender checks and tab groups"
 cp "$SCRIPT_DIR/vivaldi-groups-shim.js" "$DEST/"
 python3 -I - "$DEST" <<'EOF'
@@ -175,14 +170,7 @@ ok "Added vivaldi-tabid.js loader, URL-based sender checks and tab group shim"
 
 # --- Native messaging check (best-effort) ------------------------------------
 step "Checking native-messaging host registration for Vivaldi"
-case "$(uname -s)" in
-    Darwin)
-        NM_PATH="${HOME}/Library/Application Support/Vivaldi/NativeMessagingHosts/com.anthropic.claude_browser_extension.json"
-        ;;
-    Linux)
-        NM_PATH="${VIVALDI_DATA}/NativeMessagingHosts/com.anthropic.claude_browser_extension.json"
-        ;;
-esac
+NM_PATH="${VIVALDI_DATA}/NativeMessagingHosts/com.anthropic.claude_browser_extension.json"
 
 if [[ -f "$NM_PATH" ]]; then
     ok "Manifest present: $NM_PATH"

@@ -1,45 +1,36 @@
 # claude-vivaldi
 
-Make the official **Claude in Chrome** extension work in **Vivaldi**'s side panel.
+Make the official **Claude in Chrome** extension work in **Vivaldi**'s side panel on **Linux**.
 
 > [!IMPORTANT]
-> This project is based on [federicomameli1/claude-extension-vivaldi-fix](https://github.com/federicomameli1/claude-extension-vivaldi-fix), which itself forks the original [bigbrojake/claude-extension-vivaldi-fix](https://github.com/bigbrojake/claude-extension-vivaldi-fix). The full commit history of both is preserved here. This repository adds support for extension **1.0.112**, a tested Linux installer and an updated Windows installer.
+> This project is based on [federicomameli1/claude-extension-vivaldi-fix](https://github.com/federicomameli1/claude-extension-vivaldi-fix), which itself forks the original [bigbrojake/claude-extension-vivaldi-fix](https://github.com/bigbrojake/claude-extension-vivaldi-fix). The full commit history of both is preserved here. This repository is **Linux only**: it adds support for extension **1.0.112** and a tested Linux installer, and drops the Windows and macOS support of the upstream projects.
 
 > [!NOTE]
-> This is a community patch, not affiliated with Anthropic or Vivaldi. The scripts patch a local copy of the extension you already installed from the Chrome Web Store. No Anthropic code is distributed by this repository.
+> This is a community patch, not affiliated with Anthropic or Vivaldi. The script patches a local copy of the extension you already installed from the Chrome Web Store. No Anthropic code is distributed by this repository.
 
 ## Compatibility
 
-| Platform | Vivaldi | Extension | Status |
-|----------|---------|-----------|--------|
-| Linux (Arch) | 8.3.4191.52 | 1.0.112 | Tested: the panel loads and shows the Claude UI |
-| Windows 11 | 8.3.4191.44 | 1.0.100 | Tested upstream; `install.ps1` was updated for 1.0.112 but not re-tested |
-| macOS | — | — | Untested; `install.sh` should work. Please open an issue with your output |
+| Distribution | Vivaldi | Extension | Status |
+|--------------|---------|-----------|--------|
+| Arch Linux | 8.3.4191.52 | 1.0.112 | Tested: the panel loads and shows the Claude UI |
+
+Other distributions should work if Vivaldi keeps its profile in `~/.config/vivaldi`, `~/.config/vivaldi-stable` or `~/.config/vivaldi-snapshot`. Windows and macOS are not supported; use the upstream projects linked above.
 
 ## Install
 
 ### 1. Install the extension from the Chrome Web Store
 
-Install [Claude](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) in Vivaldi as usual. The scripts copy it from your Vivaldi profile.
+Install [Claude](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) in Vivaldi as usual. The script copies it from your Vivaldi profile.
 
 ### 2. Run the patch script
 
-**Linux / macOS** (requires `jq` and `python3`):
+Requires `jq` and `python3`:
 
 ```bash
 git clone https://github.com/carmilso/claude-vivaldi.git
 cd claude-vivaldi
 ./scripts/install.sh                      # writes ~/claude-extension-vivaldi-patched
 ./scripts/install.sh ~/some/other/folder  # or choose the destination
-```
-
-**Windows** (PowerShell):
-
-```powershell
-git clone https://github.com/carmilso/claude-vivaldi.git
-cd claude-vivaldi
-.\scripts\install.ps1                     # writes %LOCALAPPDATA%\claude-extension-vivaldi-patched
-.\scripts\install.ps1 -Destination C:\tools\claude-patched -Force
 ```
 
 The script finds the newest copy of the extension in your Vivaldi profiles, copies it to the destination and patches it. It never modifies the original. At the end it prints the destination folder.
@@ -120,11 +111,7 @@ These also appear in Chrome and don't affect the extension:
 - `net::ERR_BLOCKED_BY_CLIENT` for analytics requests blocked by Vivaldi's tracker blocker.
 
 ### Claude Code or Claude Desktop can't reach the extension
-Desktop integrations talk to the extension through a native-messaging host, which is registered per browser. The scripts only check for it:
-
-- **Windows:** `reg query "HKCU\Software\Vivaldi\NativeMessagingHosts\com.anthropic.claude_browser_extension"`
-- **Linux:** `~/.config/vivaldi/NativeMessagingHosts/`
-- **macOS:** `~/Library/Application Support/Vivaldi/NativeMessagingHosts/`
+Desktop integrations talk to the extension through a native-messaging host, which is registered per browser. The script only checks for it in `~/.config/vivaldi/NativeMessagingHosts/` (or the `vivaldi-stable` / `vivaldi-snapshot` equivalent).
 
 If the host is registered for Chrome but not for Vivaldi, copy its JSON manifest from Chrome's `NativeMessagingHosts` folder to Vivaldi's. [stolot0mt0m/claude-chromium-native-messaging](https://github.com/stolot0mt0m/claude-chromium-native-messaging) automates this for Chromium-based browsers.
 
